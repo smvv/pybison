@@ -20,6 +20,7 @@ for a commercial license.
 # TODO: use cElementTree instead of Python's xml module.
 # TODO: test this module, since it is currently only moved to another file.
 
+from __future__ import absolute_import
 import xml.dom
 import xml.dom.minidom
 import types
@@ -95,7 +96,7 @@ class XMLifier(object):
         classname = objname + '_Node'
         classobj = namespace.get(classname, None)
 
-        namespacekeys = namespace.keys()
+        namespacekeys = list(namespace.keys())
 
         # barf if node is not a known parse node or token
         if (not classobj) and objname not in self.tokens:
@@ -111,24 +112,24 @@ class XMLifier(object):
         else:
             nodeobj = None
 
-        #print '----------------'
-        #print 'objname=%s' % repr(objname)
-        #print 'classname=%s' % repr(classname)
-        #print 'classobj=%s' % repr(classobj)
-        #print 'nodeobj=%s' % repr(nodeobj)
+        #print ('----------------')
+        #print ('objname=%s' % repr(objname))
+        #print ('classname=%s' % repr(classname))
+        #print ('classobj=%s' % repr(classobj))
+        #print ('nodeobj=%s' % repr(nodeobj))
 
         # now add the children
         for child in xmlobj.childNodes:
-            #print '%s attributes=%s' % (child, child.attributes.items())
+            #print ('%s attributes=%s' % (child, child.attributes.items()))
             childname = child.attributes['target'].value
-            #print 'childname=%s' % childname
+            #print ('childname=%s' % childname)
             if childname + '_Node' in namespacekeys:
-                #print 'we have a node for class %s' % classname
+                #print ('we have a node for class %s' % classname)
                 childobj = self.loadxmlobj(child, namespace)
             else:
                 # it's a token
                 childobj = child.childNodes[0].nodeValue
-                #print 'got token %s=%s' % (childname, childobj)
+                #print ('got token %s=%s' % (childname, childobj))
 
             nodeobj.names.append(childname)
             nodeobj.values.append(childobj)

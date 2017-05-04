@@ -10,7 +10,7 @@ Escchar      \\{D}({D}?{D})?
 Escunichar   \\u{H}{H}{H}{H}
 
 %{
-int yylineno = 0;
+//int yylineno = 0;
 #include <stdio.h>
 #include <string.h>
 #include "Python.h"
@@ -18,10 +18,12 @@ int yylineno = 0;
 #include "tokens.h"
 extern void *py_parser;
 extern void (*py_input)(PyObject *parser, char *buf, int *result, int max_size);
-#define returntoken(tok) /*printf("%d=%s\n", tok, yytext);*/ yylval = PyString_FromString(strdup(yytext)); return (tok);
+#define returntoken(tok) /*printf("%d=%s\n", tok, yytext);*/ yylval = PyUnicode_FromString(strdup(yytext)); return (tok);
 #define YY_INPUT(buf,result,max_size) { (*py_input)(py_parser, buf, &result, max_size); }
 
 #include "table.h"
+void comment();
+void commentold();
 
 %}
 
@@ -147,7 +149,7 @@ int Table_Lookup(struct KeywordToken Table[])
     return ID_TOKEN;
 }
 
-commentold()
+void commentold()
 {
     char c = -1, c1;
     while(c != 0)
@@ -164,7 +166,7 @@ commentold()
     }
 }
 
-comment()
+void comment()
 {
   int prev=-1, cur=-1;
 

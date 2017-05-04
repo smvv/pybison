@@ -2,11 +2,14 @@
 Builds bison python module
 """
 
+from __future__ import absolute_import
+from __future__ import print_function
 version = '0.1'
 
-from distutils.core import setup
-from distutils.extension import Extension
-from Pyrex.Distutils import build_ext
+from setuptools import setup
+from setuptools import Extension
+from Cython.Distutils import build_ext
+from setuptools import find_packages
 
 import sys
 
@@ -46,12 +49,17 @@ setup(
                     bisondynlibModule],
                 libraries=libs,
                 extra_compile_args=['-Wall', '-Wextra'],
-                extra_link_args=extra_link_args,
+               # extra_compile_args=['/Od','/Zi','-D__builtin_expect(a,b)=(a)'], extra_link_args=extra_link_args,
                 )
             ],
+        #packages=find_packages(),
         packages=['bison'],
-        package_dir={'bison': 'src/python'},
+        package_dir={'': 'src'},
         #py_modules=['node', 'xmlifier', 'convert'],
         cmdclass={'build_ext': build_ext},
         scripts=[bison2pyscript],
+        install_requires=[
+            "cython",
+            "six"
+        ],
         )

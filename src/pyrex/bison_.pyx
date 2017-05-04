@@ -1,11 +1,12 @@
+# cython: language_level=3
 """
 Pyrex-generated portion of pybison
 """
 
 cdef extern from "Python.h":
-    object PyString_FromStringAndSize(char *, int)
-    object PyString_FromString(char *)
-    char *PyString_AsString(object o)
+    object PyUnicode_FromStringAndSize(char *, int)
+    object PyUnicode_FromString(char *)
+    char *PyUnicode_AsUTF8(object o)
 
     object PyInt_FromLong(long ival)
     long PyInt_AsLong(object io)
@@ -62,12 +63,13 @@ cdef extern from "../c/bisondynlib.h":
     #int bisondynlib_build(char *libName, char *includedir)
 
 
-import sys, os, sha, re, imp, traceback
+import sys, os, hashlib, re, imp, traceback
 import shutil
 import distutils.sysconfig
 import distutils.ccompiler
 
 
+# os.unlink = lambda x: x # What for?
 reSpaces = re.compile("\\s+")
 
 #unquoted = r"""^|[^'"]%s[^'"]?"""
@@ -136,7 +138,6 @@ cdef class ParserEngine:
         """
         parser = self.parser
         verbose = parser.verbose
-
         if verbose:
             distutils.log.set_verbosity(1)
 
@@ -146,18 +147,18 @@ cdef class ParserEngine:
         self.openLib()
 
         # hash our parser spec, compare to hash val stored in lib
-        libHash = PyString_FromString(self.libHash)
+        libHash = PyUnicode_FromString(self.libHash)
         if self.parserHash != libHash:
             if verbose:
-                print "Hash discrepancy, need to rebuild bison lib"
-                print "  current parser class: %s" % self.parserHash
-                print "         bison library: %s" % libHash
+                print ("Hash discrepancy, need to rebuild bison lib")
+                print ("  current parser class: %s" % self.parserHash)
+                print ("         bison library: %s" % libHash)
             self.closeLib()
             self.buildLib()
             self.openLib()
         else:
             if verbose:
-                print "Hashes match, no need to rebuild bison engine lib"
+                print ("Hashes match, no need to rebuild bison engine lib")
 
     def openLib(self):
         """
@@ -180,12 +181,12 @@ cdef class ParserEngine:
         cdef void *handle
 
         # convert python filename string to c string
-        libFilename = PyString_AsString(self.libFilename_py)
+        libFilename = PyUnicode_AsUTF8(self.libFilename_py)
 
         parser = self.parser
 
         if parser.verbose:
-            print 'Opening library %s' % self.libFilename_py
+            print ('Opening library %s' % self.libFilename_py)
         handle = bisondynlib_open(libFilename)
         self.libHandle = handle
         err = bisondynlib_err()
@@ -197,7 +198,7 @@ cdef class ParserEngine:
         self.libHash = bisondynlib_lookup_hash(handle)
 
         if parser.verbose:
-            print 'Successfully loaded library'
+            print ('Successfully loaded library')
 
     def generate_exception_handler(self):
         s = ''
@@ -238,7 +239,7 @@ cdef class ParserEngine:
                 method = getattr(parser, a)
                 gHandlers.append(method)
 
-        gHandlers.sort(cmpLines)
+        gHandlers.sort(key=keyLines)
 
         # get start symbol, tokens, precedences, lex script
         gStart = parser.start
@@ -254,7 +255,7 @@ cdef class ParserEngine:
             os.unlink(buildDirectory + parser.bisonFile)
 
         if parser.verbose:
-            print 'generating bison file:', buildDirectory + parser.bisonFile
+            print ('generating bison file:', buildDirectory + parser.bisonFile)
 
         f = open(buildDirectory + parser.bisonFile, "w")
         write = f.write
@@ -274,6 +275,7 @@ cdef class ParserEngine:
             'void (*py_input)(void *, char *, int *, int);',
             'void *py_parser;',
             'char *rules_hash = "%s";' % self.parserHash,
+            # '__declspec(dllexport) char *rules_hash = "%s";' % self.parserHash,
             '#define YYERROR_VERBOSE 1',
             '',
             '}',
@@ -318,10 +320,10 @@ cdef class ParserEngine:
             #target, options = doc.split(":")
             doc = re.sub(unquoted % ";", "", doc)
 
-            #print "---------------------"
+            #print ("---------------------")
 
             s = re.split(unquoted % ":", doc)
-            #print "s=%s" % s
+            #print ("s=%s" % s)
 
             target, options = s
             target = target.strip()
@@ -329,13 +331,13 @@ cdef class ParserEngine:
             options = options.strip()
             tmp = []
 
-            #print "options = %s" % repr(options)
+            #print ("options = %s" % repr(options))
             #opts = options.split("|")
-            ##print "opts = %s" % repr(opts)
+            ##print ("opts = %s" % repr(opts))
             r = unquoted % r"\|"
-            #print "r = <%s>" % r
+            #print ("r = <%s>" % r)
             opts1 = re.split(r, " " + options)
-            #print "opts1 = %s" % repr(opts1)
+            #print ("opts1 = %s" % repr(opts1))
 
             for o in opts1:
                 o = o.strip()
@@ -386,7 +388,8 @@ cdef class ParserEngine:
                         action = action + "             Py_INCREF(Py_None);\n"
                         action = action + "             yyclearin;\n"
 
-                    action = action + self.generate_exception_handler()
+                    else:
+                        action = action + self.generate_exception_handler()
 
                     action = action + '        }\n'
 
@@ -401,6 +404,7 @@ cdef class ParserEngine:
         # now generate C code
         epilogue = '\n'.join([
             'void do_parse(void *parser1,',
+            # '__declspec(dllexport) void do_parse(void *parser1,',
             '              void *(*cb)(void *, char *, int, int, ...),',
             '              void (*in)(void *, char*, int *, int),',
             '              int debug',
@@ -414,7 +418,9 @@ cdef class ParserEngine:
             '}',
             '',
             'int yyerror(char *msg)',
-            '{',
+            '{ fprintf(stderr, "error!\\n");',
+            '  PyObject *error = PyErr_Occurred();',
+            '  if(error) PyErr_Clear();',
             '  PyObject *fn = PyObject_GetAttrString((PyObject *)py_parser,',
             '                                        "report_syntax_error");',
             '  if (!fn)',
@@ -459,10 +465,21 @@ cdef class ParserEngine:
         f = open(buildDirectory + parser.flexFile, 'w')
         f.write('\n'.join(tmp) + '\n')
         f.close()
-        
+
         # create and set up a compiler object
-        env = distutils.ccompiler.new_compiler(verbose=parser.verbose)
-        env.set_include_dirs([distutils.sysconfig.get_python_inc()])
+        if sys.platform == 'win32':
+            env = distutils.ccompiler.new_compiler(verbose=parser.verbose)
+            env.initialize()
+            env.set_include_dirs([distutils.sysconfig.get_python_inc(),
+                                  r'D:\Tools\VC14\include',
+                                  r'D:\Tools\VC14\sdk\include'])
+            env.set_libraries(['python{v.major}{v.minor}'.format(v=sys.version_info)])
+            env.set_library_dirs([os.path.join(sys.prefix, 'libs'),
+                                  r'D:\Tools\VC14\lib\amd64',
+                                  r'D:\Tools\VC14\sdk\lib\x64',])
+        else:
+            env = distutils.ccompiler.new_compiler(verbose=parser.verbose)
+            env.set_include_dirs([distutils.sysconfig.get_python_inc()])
 
         # -----------------------------------------
         # Now run bison on the grammar file
@@ -470,16 +487,16 @@ cdef class ParserEngine:
         bisonCmd = parser.bisonCmd + [buildDirectory + parser.bisonFile]
 
         if parser.verbose:
-            print 'bison cmd:', ' '.join(bisonCmd)
+            print ('bison cmd:', ' '.join(bisonCmd))
 
         env.spawn(bisonCmd)
 
         if parser.verbose:
-            print 'renaming bison output files'
-            print '%s => %s%s' % (parser.bisonCFile, buildDirectory,
-                                  parser.bisonCFile1)
-            print '%s => %s%s' % (parser.bisonHFile, buildDirectory,
-                                  parser.bisonHFile1)
+            print ('renaming bison output files')
+            print ('%s => %s%s' % (parser.bisonCFile, buildDirectory,
+                                  parser.bisonCFile1))
+            print ('%s => %s%s' % (parser.bisonHFile, buildDirectory,
+                                  parser.bisonHFile1))
 
         if os.path.isfile(buildDirectory + parser.bisonCFile1):
             os.unlink(buildDirectory + parser.bisonCFile1)
@@ -497,7 +514,7 @@ cdef class ParserEngine:
         flexCmd = parser.flexCmd + [buildDirectory + parser.flexFile]
 
         if parser.verbose:
-            print 'flex cmd:', ' '.join(flexCmd)
+            print ('flex cmd:', ' '.join(flexCmd))
 
         env.spawn(flexCmd)
 
@@ -505,8 +522,8 @@ cdef class ParserEngine:
             os.unlink(buildDirectory + parser.flexCFile1)
 
         if parser.verbose:
-            print '%s => %s%s' % (parser.flexCFile, buildDirectory,
-                                  parser.flexCFile1)
+            print ('%s => %s%s' % (parser.flexCFile, buildDirectory,
+                                  parser.flexCFile1))
 
         shutil.copy(parser.flexCFile, buildDirectory + parser.flexCFile1)
 
@@ -527,7 +544,6 @@ cdef class ParserEngine:
                            extra_preargs=parser.cflags_pre,
                            extra_postargs=parser.cflags_post,
                            debug=parser.debugSymbols)
-
         libFileName = buildDirectory + parser.bisonEngineLibName \
                       + imp.get_suffixes()[0][0]
 
@@ -538,13 +554,7 @@ cdef class ParserEngine:
             os.rename(libFileName, libFileName+".bak")
 
         if parser.verbose:
-            print 'linking: %s => %s' % (', '.join(objs), libFileName)
-
-        if sys.platform.startswith('darwin'):
-            # on OSX, ld throws undefined symbol for shared library references
-            # however, we would like to link against libpython dynamically, so that
-            # the built .so will not depend on which python interpreter it runs on 
-            env.linker_so += ['-undefined', 'dynamic_lookup']
+            print ('linking: %s => %s' % (', '.join(objs), libFileName))
 
         env.link_shared_object(objs, libFileName)
 
@@ -566,7 +576,7 @@ cdef class ParserEngine:
                     fname = buildDirectory + getattr(parser, name)
                 else:
                     fname = None
-                #print "want to delete %s" % fname
+                #print ("want to delete %s" % fname)
                 if fname and os.path.isfile(fname):
                     hitlist.append(fname)
 
@@ -575,14 +585,14 @@ cdef class ParserEngine:
                 try:
                     os.unlink(f)
                 except:
-                    print "Warning: failed to delete temporary file %s" % f
+                    print ("Warning: failed to delete temporary file %s" % f)
 
         if parser.verbose:
-            print 'deleting temporary bison output files:'
+            print ('deleting temporary bison output files:')
 
         for f in [parser.bisonCFile, parser.bisonHFile, parser.flexCFile]:
             if parser.verbose:
-                print 'rm %s' % f
+                print ('rm %s' % f)
 
             if os.path.isfile(f):
                 os.unlink(f)
@@ -608,7 +618,12 @@ cdef class ParserEngine:
         cbvoid = <void *>py_callback
         invoid = <void *>py_input
 
-        return bisondynlib_run(handle, parser, cbvoid, invoid, debug)
+        try:
+            ret = bisondynlib_run(handle, parser, cbvoid, invoid, debug)
+        except Exception as e:
+            print(e)
+            ret=None
+        return ret
 
     def __del__(self):
         """
@@ -623,13 +638,25 @@ def cmpLines(meth1, meth2):
     the order of their declaration in their source file.
     """
     try:
-        line1 = meth1.func_code.co_firstlineno
-        line2 = meth2.func_code.co_firstlineno
+        line1 = meth1.__code__.co_firstlineno
+        line2 = meth2.__code__.co_firstlineno
     except:
-        line1 = meth1.__init__.func_code.co_firstlineno
-        line2 = meth2.__init__.func_code.co_firstlineno
+        line1 = meth1.__init__.__code__.co_firstlineno
+        line2 = meth2.__init__.__code__.co_firstlineno
 
-    return cmp(line1, line2)
+    return (line1 > line2) - (line1 < line2)
+
+def keyLines(meth):
+    """
+    Used as a sort() 'key' argument for sorting parse target handler methods by
+    the order of their declaration in their source file.
+    """
+    try:
+        line = meth.__code__.co_firstlineno
+    except:
+        line = meth.__init__.__code__.co_firstlineno
+
+    return line
 
 
 def hashParserObject(parser):
@@ -644,20 +671,26 @@ def hashParserObject(parser):
     lex script, and therefore, whether a shared parser lib rebuild
     is required.
     """
-    hasher = sha.new()
+    hasher = hashlib.new('sha1')
+    def update(o):
+        if type(o) == type(""):
+            o=o.encode("utf-8")
+        hasher.update(o)
 
     # add the lex script
-    hasher.update(parser.lexscript)
+    update(parser.lexscript)
 
     # add the tokens
 
     # workaround pyrex weirdness
-    tokens = list(parser.tokens)
-    hasher.update(",".join(list(parser.tokens)))
+    # tokens = list(parser.tokens)
+    tokens = parser.tokens[0]
+    update(",".join(tokens))
 
     # add the precedences
     for direction, tokens in parser.precedences:
-        hasher.update(direction + "".join(tokens))
+        tokens = tokens[0]
+        update(direction + "".join(tokens))
 
     # extract the parser target handler names
     handlerNames = dir(parser)
@@ -683,7 +716,7 @@ def hashParserObject(parser):
     # now add in the methods' docstrings
     for h in handlers:
         docString = h.__doc__
-        hasher.update(docString)
+        update(docString)
 
     # done
     return hasher.hexdigest()

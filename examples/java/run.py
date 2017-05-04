@@ -2,6 +2,8 @@
 """
 Runs the java parser on a small java source file
 """
+from __future__ import absolute_import
+from __future__ import print_function
 import sys
 
 import javaparser
@@ -23,16 +25,16 @@ if argc == 2:
 else:
     src = None
 
-src = "I2PClient.java"
+src = "HelloWorldApp.java"
 
 p = javaparser.Parser(verbose=verbose)
 
-print "delmebld.py: running parser on HelloWorldApp.java"
+print("delmebld.py: running parser on HelloWorldApp.java")
 res = p.run(file=src)
-print "back from engine, parse tree dump follows:"
+print("back from engine, parse tree dump follows:")
 if 0:
-    print "------------------------------------------"
+    print("------------------------------------------")
     res.dump()
-    print "------------------------------------------"
-    print "end of parse tree dump"
+    print("------------------------------------------")
+    print("end of parse tree dump")
 
